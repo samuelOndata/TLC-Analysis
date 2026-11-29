@@ -42,6 +42,7 @@ CREATE TABLE bronze.taxi_zone_lookup (
     borough      TEXT NOT NULL,
     zone         TEXT NOT NULL,
     service_zone TEXT,
+    checksum_sha256  TEXT,
     ingested_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

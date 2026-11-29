@@ -1,0 +1,152 @@
+"""Load Parquet from MinIO into bronze.yellow_trips with automatic schema evolution."""
+import hashlib
+import io
+import json
+from datetime import datetime, timezone
+from typing import Tuple
+
+import boto3
+import pyarrow as pa
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
+
+from ingestion import config
+
+ARROW_TO_PG = {
+    pa.int8(): "SMALLINT", pa.int16(): "SMALLINT",
+    pa.int32(): "INTEGER", pa.int64(): "BIGINT",
+    pa.float32(): "REAL", pa.float64(): "DOUBLE PRECISION",
+    pa.string(): "TEXT", pa.large_string(): "TEXT",
+    pa.bool_(): "BOOLEAN", pa.date32(): "DATE", pa.date64(): "DATE",
+    pa.timestamp("s"): "TIMESTAMP", pa.timestamp("ms"): "TIMESTAMP",
+    pa.timestamp("us"): "TIMESTAMP", pa.timestamp("ns"): "TIMESTAMP",
+}
+
+TECH_COLUMNS = {"batch_id", "source_file", "source_month",
+                "ingested_at", "technical_row_id"}
+
+
+def _normalize(name: str) -> str:
+    return name.lower()
+
+
+def _pg_type(arrow_type: pa.DataType) -> str:
+    for at, pg in ARROW_TO_PG.items():
+        if arrow_type.equals(at):
+            return pg
+    return "TEXT"
+
+
+def _schema_hash(schema: pa.Schema) -> str:
+    pairs = sorted([(f.name.lower(), str(f.type)) for f in schema])
+    return hashlib.sha256(json.dumps(pairs).encode()).hexdigest()
+
+
+def _parse_s3_path(s3_path: str) -> Tuple[str, str]:
+    """s3://bucket/key → (bucket, key)."""
+    assert s3_path.startswith("s3://"), f"Invalid s3 path: {s3_path}"
+    bucket, _, key = s3_path[5:].partition("/")
+    return bucket, key
+
+
+def _read_parquet_from_minio(s3_path: str) -> pa.Table:
+    """Download the file from MinIO into memory, then read it with pyarrow."""
+    bucket, key = _parse_s3_path(s3_path)
+    client = boto3.client(
+        "s3",
+        endpoint_url=f"http://{config.MINIO_ENDPOINT}",
+        aws_access_key_id=config.MINIO_ROOT_USER,
+        aws_secret_access_key=config.MINIO_ROOT_PASSWORD,
+        region_name="us-east-1",
+    )
+    obj = client.get_object(Bucket=bucket, Key=key)
+    data = obj["Body"].read()                  # bytes
+    return pq.read_table(io.BytesIO(data))     # pyarrow Table
+
+
+def _ensure_table(cur, schema: pa.Schema) -> bool:
+    """
+    Create bronze.yellow_trips if missing, or ALTER TABLE for new columns.
+    Returns True if drift was detected (new column added).
+    """
+    # ✅ Ajoute cette ligne pour faire patienter les tâches parallèles
+    cur.execute("SELECT pg_advisory_xact_lock(hashtext('bronze.yellow_trips'))")
+    
+    cur.execute(
+        """SELECT column_name FROM information_schema.columns
+           WHERE table_schema='bronze' AND table_name='yellow_trips'"""
+    )
+    existing = {row[0] for row in cur.fetchall()}
+
+    if not existing:
+        col_defs = ", ".join(
+            f"{_normalize(f.name)} {_pg_type(f.type)}" for f in schema
+        )
+        cur.execute(f"""
+            CREATE TABLE bronze.yellow_trips (
+                technical_row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                batch_id         UUID NOT NULL,
+                source_file      TEXT NOT NULL,
+                source_month     TEXT NOT NULL,
+                ingested_at      TIMESTAMPTZ NOT NULL,
+                {col_defs}
+            )""")
+        return False
+
+    drift = False
+    for field in schema:
+        name = _normalize(field.name)
+        if name in TECH_COLUMNS:
+            continue
+        if name not in existing:
+            cur.execute(
+                f"ALTER TABLE bronze.yellow_trips "
+                f"ADD COLUMN IF NOT EXISTS {name} {_pg_type(field.type)}"
+            )
+            drift = True
+    return drift
+
+
+def load_to_bronze(cur, s3_path: str, batch_id: str,
+                   year: int, month: int, source_file: str
+                   ) -> Tuple[int, str, bool, str]:
+    """
+    Read Parquet from MinIO and load into bronze.yellow_trips.
+    Returns: (row_count, schema_hash, drift_detected, schema_columns_json).
+    """
+    table = _read_parquet_from_minio(s3_path)
+
+    schema_hash = _schema_hash(table.schema)
+    
+    # ✅ Generate schema_columns JSON for audit
+    schema_columns_json = json.dumps([
+        {"name": f.name, "type": str(f.type)} for f in table.schema
+    ])
+
+    drift = _ensure_table(cur, table.schema)
+
+    table = table.rename_columns([_normalize(n) for n in table.column_names])
+
+    n = table.num_rows
+    source_month = f"{year}-{month:02d}"
+    ingested_at = datetime.now(timezone.utc)
+
+    table = table.append_column("batch_id",     pa.array([batch_id]     * n, pa.string()))
+    table = table.append_column("source_file",  pa.array([source_file]  * n, pa.string()))
+    table = table.append_column("source_month", pa.array([source_month] * n, pa.string()))
+    table = table.append_column("ingested_at",  pa.array([ingested_at]  * n, pa.timestamp("us", tz="UTC")))
+
+    columns = list(table.column_names)
+    # ✅ FIX: HEADER TRUE to skip the first line generated by pyarrow
+    sql = f"COPY bronze.yellow_trips ({', '.join(columns)}) FROM STDIN WITH (FORMAT CSV, HEADER TRUE)"
+
+    buf = io.BytesIO()
+    pacsv.write_csv(table, buf)
+    buf.seek(0)
+    text_stream = io.TextIOWrapper(buf, encoding="utf-8", newline="")
+    try:
+        cur.copy_expert(sql, text_stream)
+    finally:
+        text_stream.detach()
+
+    return n, schema_hash, drift, schema_columns_json

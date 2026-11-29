@@ -42,7 +42,7 @@ x-airflow-common: &airflow-common
 services:
   postgres:
     image: postgres:16
-    container_name: nyc_taxi_postgres
+    container_name: nt_postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -74,7 +74,7 @@ services:
 
   pgadmin:
     image: dpage/pgadmin4:latest
-    container_name: nyc_taxi_pgadmin
+    container_name: nt_pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
@@ -96,7 +96,7 @@ services:
       retries: 5
   minio:
     image: minio/minio:latest
-    container_name: nyc_taxi_minio
+    container_name: nt_minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
@@ -114,7 +114,7 @@ services:
   
   airflow-init:
     <<: *airflow-common
-    container_name: nyc_taxi_airflow_init
+    container_name: nt_airflow_init
     entrypoint: /bin/bash
     command:
       - -c
@@ -129,7 +129,7 @@ services:
 
   airflow-webserver:
     <<: *airflow-common
-    container_name: nyc_taxi_airflow_webserver
+    container_name: nt_airflow_webserver
     command: webserver
     ports:
       - "8080:8080"
@@ -144,7 +144,7 @@ services:
 
   airflow-scheduler:
     <<: *airflow-common
-    container_name: nyc_taxi_airflow_scheduler
+    container_name: nt_airflow_scheduler
     command: scheduler
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
