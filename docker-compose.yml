@@ -26,11 +26,26 @@ x-airflow-common: &airflow-common
     MINIO_BUCKET_RAW: ${MINIO_BUCKET_RAW}
     MINIO_BUCKET_REFERENCE: ${MINIO_BUCKET_REFERENCE}
     TLC_BASE_URL: ${TLC_BASE_URL}
-    TLC_ZONE_LOOKUP_URL: ${TLC_ZONE_LOOKUP_URL} 
+    TLC_ZONE_LOOKUP_URL: ${TLC_ZONE_LOOKUP_URL}
+    INGESTION_TMP_DIR: ${INGESTION_TMP_DIR:-/tmp/nyc_taxi}
+    MIN_FILE_SIZE: ${MIN_FILE_SIZE:-1000000}
+    HTTP_TIMEOUT_SEC: ${HTTP_TIMEOUT_SEC:-120}
+
+    # ---- dbt (read by engineering/dbt/profiles.yml) ----
+    DBT_PROFILES_DIR: /opt/airflow/dbt
+    DBT_HOST: postgres
+    DBT_USER: transformer
+    DBT_PASSWORD: ${TRANSFORMER_PASSWORD}
+    DBT_DBNAME: ${POSTGRES_DB}
+    # Optional (permission errors on Windows): send dbt output outside the repo
+    # DBT_TARGET_PATH: /tmp/dbt_target
+    # DBT_LOG_PATH: /tmp/dbt_logs
   
   volumes:
   - ./orchestration/airflow/dags:/opt/airflow/dags
   - ./orchestration/airflow/logs:/opt/airflow/logs
+  - ./engineering/dbt:/opt/airflow/dbt
+  - ./ingestion:/opt/airflow/ingestion
 
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
@@ -38,6 +53,27 @@ x-airflow-common: &airflow-common
       condition: service_healthy
     minio:
       condition: service_healthy
+
+x-superset-common: &superset-common
+  image: apache/superset:6.0.0
+  environment: &superset-env
+    SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+    SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?set SUPERSET_SECRET_KEY in .env}
+    SUPERSET_DB_HOST: postgres
+    SUPERSET_DB_PORT: "5432"
+    SUPERSET_DB_NAME: ${SUPERSET_DB_NAME}
+    SUPERSET_DB_USER: ${SUPERSET_DB_USER}
+    SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
+    SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+    SUPERSET_ADMIN_FIRSTNAME: ${SUPERSET_ADMIN_FIRSTNAME:-Superset}
+    SUPERSET_ADMIN_LASTNAME: ${SUPERSET_ADMIN_LASTNAME:-Admin}
+    SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+    SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?set SUPERSET_ADMIN_PASSWORD in .env}
+    SUPERSET_LOAD_EXAMPLES: "false"
+  volumes: &superset-volumes
+    - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    - ./superset/requirements-local.txt:/app/docker/requirements-local.txt:ro
+    - superset_home:/app/superset_home
 
 services:
   postgres:
@@ -57,7 +93,7 @@ services:
       SUPERSET_PASSWORD: ${SUPERSET_PASSWORD}
       AI_PASSWORD: ${AI_PASSWORD}
 
-      # SUPERSET_DB_* only needed once you add Superset (Phase 5)
+      # Used by the idempotent Superset metadata DB bootstrap service.
       SUPERSET_DB_NAME: ${SUPERSET_DB_NAME}
       SUPERSET_DB_USER: ${SUPERSET_DB_USER}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
@@ -111,20 +147,111 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Idempotently create Superset's separate metadata database. This also works
+  # when pg_data already exists and Postgres init scripts will not be rerun.
+  superset-db-init:
+    image: postgres:16
+    container_name: nt_superset_db_init
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SUPERSET_DB_NAME: ${SUPERSET_DB_NAME}
+      SUPERSET_DB_USER: ${SUPERSET_DB_USER}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
+    volumes:
+      - ./infra/init-scripts/05_create_superset_metadata.sql:/bootstrap/05_create_superset_metadata.sql:ro
+      - ./infra/init-scripts/03_grant_permissions.sql:/bootstrap/03_grant_permissions.sql:ro
+    entrypoint: ["/bin/bash"]
+    command:
+      - -e
+      - -c
+      - |
+        until pg_isready -h postgres -p 5432 -U "$$POSTGRES_USER"; do sleep 2; done
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        psql \
+          -h postgres -p 5432 -U "$$POSTGRES_USER" -d postgres \
+          -v ON_ERROR_STOP=1 \
+          -f /bootstrap/05_create_superset_metadata.sql
+        psql \
+          -h postgres -p 5432 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" \
+          -v ON_ERROR_STOP=1 \
+          -f /bootstrap/03_grant_permissions.sql
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  superset-init:
+    <<: *superset-common
+    container_name: nt_superset_init
+    user: "root"
+    entrypoint: ["/bin/bash"]
+    command:
+      - -e
+      - -u
+      - -o
+      - pipefail
+      - -c
+      - |
+        uv pip install --no-cache-dir -r /app/docker/requirements-local.txt
+        superset db upgrade
+        if superset fab list-users 2>/dev/null | grep -qF "username:$$SUPERSET_ADMIN_USERNAME"; then
+          echo "Superset admin already exists; leaving its password unchanged."
+        else
+          superset fab create-admin \
+            --username "$$SUPERSET_ADMIN_USERNAME" \
+            --firstname "$$SUPERSET_ADMIN_FIRSTNAME" \
+            --lastname "$$SUPERSET_ADMIN_LASTNAME" \
+            --email "$$SUPERSET_ADMIN_EMAIL" \
+            --password "$$SUPERSET_ADMIN_PASSWORD"
+        fi
+        superset init
+    depends_on:
+      superset-db-init:
+        condition: service_completed_successfully
+
+  superset:
+    <<: *superset-common
+    container_name: nt_superset
+    user: "root"
+    command: ["/app/docker/docker-bootstrap.sh", "app-gunicorn"]
+    ports:
+      - "127.0.0.1:8088:8088"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
   
   airflow-init:
     <<: *airflow-common
     container_name: nt_airflow_init
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?set AIRFLOW_ADMIN_PASSWORD in .env}
     entrypoint: /bin/bash
     command:
       - -c
       - |
         set -e
         airflow db migrate
-        airflow users create \
-          --username admin --password admin \
-          --firstname Admin --lastname User \
-          --role Admin --email admin@example.com || true
+        if airflow users list | grep -qw admin; then
+          airflow users reset-password -u admin -p "$$AIRFLOW_ADMIN_PASSWORD"
+        else
+          airflow users create \
+            --username admin --password "$$AIRFLOW_ADMIN_PASSWORD" \
+            --firstname Admin --lastname User \
+            --role Admin --email admin@example.com
+        fi
         echo "Airflow init complete"
 
   airflow-webserver:
@@ -159,3 +286,4 @@ volumes:
   pg_data:
   minio_data:
   pgadmin_data:
+  superset_home:

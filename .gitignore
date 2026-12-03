@@ -34,6 +34,7 @@ dist/
 .coverage.*
 htmlcov/
 .tox/
+*.pyc
 
 # Virtual environments
 .venv/
@@ -128,20 +129,3 @@ desktop.ini
 ollama_models/
 *.gguf
 *.bin
-
-# ============================================================
-# Everything else that should stay tracked
-# ------------------------------------------------------------
-# ✅ .env.example
-# ✅ docker-compose.yml
-# ✅ Dockerfiles (orchestration/airflow/Dockerfile, app/Dockerfile)
-# ✅ infra/init-scripts/*.sql
-# ✅ ingestion/*.py + requirements.txt
-# ✅ engineering/dbt/{models,macros,tests,dbt_project.yml}
-# ✅ orchestration/airflow/dags/*.py
-# ✅ app/*.py
-# ✅ tests/*.py
-# ✅ docs/**
-# ✅ data/sample/** (small demo files)
-# ✅ README.md, LICENSE, Makefile
-# ============================================================
