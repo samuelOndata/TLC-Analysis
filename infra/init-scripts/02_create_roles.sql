@@ -15,5 +15,5 @@ CREATE ROLE ai_readonly      LOGIN PASSWORD :'ai_password';
 
 COMMENT ON ROLE loader          IS 'Writes Bronze only (Airflow ingestion)';
 COMMENT ON ROLE transformer     IS 'Reads Bronze, writes Silver and Gold (dbt)';
-COMMENT ON ROLE superset_reader IS 'Read-only on Gold and analytics (Superset)';
+COMMENT ON ROLE superset_reader IS 'Read-only on the governed analytics schema (Superset)';
 COMMENT ON ROLE ai_readonly     IS 'Read-only on analytics views only (AI assistant)';
