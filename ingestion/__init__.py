@@ -1,4 +1,4 @@
 
-# from ingestion.pipeline import ingest_month
+from ingestion.pipeline import ingest_month
 
-# __all__ = ["ingest_month"]
+__all__ = ["ingest_month"]

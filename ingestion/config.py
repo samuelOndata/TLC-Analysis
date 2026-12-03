@@ -17,6 +17,7 @@ MINIO_ENDPOINT      = os.getenv("MINIO_ENDPOINT", "localhost:9000")
 MINIO_ROOT_USER     = os.getenv("MINIO_ROOT_USER", "")
 MINIO_ROOT_PASSWORD = os.getenv("MINIO_ROOT_PASSWORD", "")
 MINIO_BUCKET_RAW    = os.getenv("MINIO_BUCKET_RAW", "raw")
+MINIO_BUCKET_REFERENCE    = os.getenv("MINIO_BUCKET_REFERENCE", "reference")
 
 # TLC
 TLC_BASE_URL        = os.getenv("TLC_BASE_URL", "https://d37ci6vzurychx.cloudfront.net/trip-data")
