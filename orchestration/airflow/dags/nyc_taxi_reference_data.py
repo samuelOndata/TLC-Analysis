@@ -1,7 +1,8 @@
-"""DAG 1: load static reference data (taxi_zone_lookup). One-shot, manual trigger."""
+"""DAG 1: load the taxi zone lookup (checksum-checked) and rebuild the zone dimensions."""
 
 import pendulum
 from airflow.decorators import dag, task
+from airflow.operators.bash import BashOperator
 from ingestion.reference import ingest_zone_lookup
 from common.callbacks import on_failure
 
@@ -21,17 +22,22 @@ def reference_data():
     def ingest_zones() -> dict:
         return ingest_zone_lookup()
 
-    @task
-    def dbt_run_zones():
-        # TODO Phase 3: replace with dbt run for dim_pickup_zone / dim_dropoff_zone
-        print("TODO Phase 3: dbt run --select dim_pickup_zone dim_dropoff_zone")
+    dbt_run_zones = BashOperator(
+        task_id="dbt_run_zones",
+        bash_command=(
+            "cd /opt/airflow/dbt && dbt deps && "
+            "dbt run  --select stg_taxi_zones dim_zone dim_pickup_zone dim_dropoff_zone && "
+            "dbt test --select stg_taxi_zones dim_zone dim_pickup_zone dim_dropoff_zone "
+            "--indirect-selection cautious"
+        ),
+    )
 
     @task(trigger_rule="all_done")
     def notify(result: dict):
         print(f"Reference data loaded: {result['rows']} zones, checksum={result['checksum'][:12]}")
 
     result = ingest_zones()
-    result >> dbt_run_zones() >> notify(result)
+    result >> dbt_run_zones >> notify(result)
 
 
 reference_data()

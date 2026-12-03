@@ -12,12 +12,15 @@ RUN pip install --no-cache-dir -r /tmp/ingestion-requirements.txt
 COPY --chown=airflow:root ingestion /opt/airflow/ingestion
 
 # ------------------------------------------------------------
-# 2. dbt dependencies + project  (Phase 3)
+# 2. dbt in its own virtualenv (avoids dependency conflicts with Airflow).
+#    The dbt project itself is bind-mounted by docker-compose at /opt/airflow/dbt.
 # ------------------------------------------------------------
-# COPY engineering/dbt/requirements.txt /tmp/dbt-requirements.txt
-# RUN pip install --no-cache-dir -r /tmp/dbt-requirements.txt
-# COPY --chown=airflow:root engineering/dbt /opt/airflow/dbt
-
+COPY engineering/dbt/requirements.txt /tmp/dbt-requirements.txt
+RUN python -m venv /home/airflow/dbt-venv \
+ && /home/airflow/dbt-venv/bin/pip install --no-cache-dir -r /tmp/dbt-requirements.txt \
+ && mkdir -p /home/airflow/.local/bin \
+ && ln -sf /home/airflow/dbt-venv/bin/dbt /home/airflow/.local/bin/dbt
+ 
 # ------------------------------------------------------------
 # 3. Make both packages importable / executable
 # ------------------------------------------------------------

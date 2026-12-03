@@ -1,17 +1,19 @@
-"""DAG 3: daily production pipeline — one month per run, manual re-run possible."""
+"""DAG 3: monthly pipeline — one month per run, safe manual re-run via params."""
 from dataclasses import asdict
 from datetime import timedelta
 import pendulum
 import requests
 from airflow.decorators import dag, task
+from airflow.operators.bash import BashOperator
 from ingestion import config
 from ingestion.pipeline import ingest_month
+from ingestion.reference import ingest_zone_lookup
 from common.callbacks import on_failure
 
 
 @dag(
     dag_id="nyc_taxi_pipeline",
-    schedule="0 6 * * *",
+    schedule="0 6 5 * *",                # monthly, 5th at 06:00 UTC
     start_date=pendulum.datetime(2024, 10, 1, tz="UTC"),
     catchup=False,
     max_active_runs=1,
@@ -32,33 +34,42 @@ def pipeline():
         prev = pendulum.now().subtract(months=1)
         return {"year": prev.year, "month": prev.month}
 
-    @task.short_circuit
-    def check_source(target: dict) -> bool:
+    @task(retries=6, retry_delay=timedelta(hours=12))
+    def check_source(target: dict):
         url = config.build_source_url(target["year"], target["month"])
-        try:
-            r = requests.head(url, timeout=10, allow_redirects=True)
-            return r.status_code == 200
-        except Exception:
-            return False
+        r = requests.head(url, timeout=10, allow_redirects=True)
+        if r.status_code != 200:         # file not published yet: fail, retry in 12 h
+            raise RuntimeError(f"Source file not available yet ({r.status_code}): {url}")
 
-    @task
+    @task(execution_timeout=timedelta(hours=1))
     def ingest(target: dict) -> dict:
-        return asdict(ingest_month(target["year"], target["month"]))
+        res = asdict(ingest_month(target["year"], target["month"]))
+        if res["status"] == "failed":
+            raise RuntimeError(res.get("error") or "ingestion failed")
+        return res
 
     @task
-    def dbt_run():
-        # TODO Phase 3: replace with dbt run
-        print("TODO Phase 3: dbt run --select +fct_trip+")
+    def refresh_zones() -> dict:
+        return ingest_zone_lookup()
 
-    @task
-    def dbt_test():
-        # TODO Phase 3: replace with dbt test
-        print("TODO Phase 3: dbt test")
-
-    @task
-    def publish_gold():
-        # TODO Phase 5: refresh analytics views
-        print("TODO Phase 5: refresh analytics views for Superset")
+    dbt_run = BashOperator(
+        task_id="dbt_run_month",
+        bash_command=("cd /opt/airflow/dbt && dbt deps && dbt seed && "
+                      "dbt run --exclude tag:analytics"),
+        execution_timeout=timedelta(hours=1),
+        retries=0,
+    )
+    dbt_test = BashOperator(
+        task_id="dbt_test_month",
+        bash_command=("cd /opt/airflow/dbt && dbt source freshness && "
+                      "dbt test --exclude tag:analytics"),
+        retries=0,
+    )
+    publish_analytics = BashOperator(    # runs only if the tests above passed
+        task_id="publish_analytics",
+        bash_command="cd /opt/airflow/dbt && dbt run --select tag:analytics",
+        retries=0,
+    )
 
     @task(trigger_rule="all_done")
     def notify(result: dict):
@@ -68,7 +79,9 @@ def pipeline():
     target = resolve_target()
     ok = check_source(target)
     result = ingest(target)
-    ok >> result >> dbt_run() >> dbt_test() >> publish_gold() >> notify(result)
+    zones = refresh_zones()
+    ok >> result
+    [result, zones] >> dbt_run >> dbt_test >> publish_analytics >> notify(result)
 
 
 pipeline()

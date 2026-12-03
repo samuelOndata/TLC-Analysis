@@ -2,6 +2,7 @@
 from dataclasses import asdict
 import pendulum
 from airflow.decorators import dag, task
+from airflow.operators.bash import BashOperator
 from ingestion.pipeline import ingest_month
 from common.callbacks import on_failure
 
@@ -17,10 +18,11 @@ BACKFILL_MONTHS = [
     start_date=pendulum.datetime(2024, 10, 1, tz="UTC"),
     catchup=False,
     max_active_runs=1,
-    max_active_tasks=2,                  # 3 months in parallel max
+    max_active_tasks=1,                  # keep warehouse writes sequential
     default_args={"retries": 2, "on_failure_callback": on_failure},
     tags=["backfill", "one-shot"],
 )
+
 def backfill():
 
     @task
@@ -32,15 +34,26 @@ def backfill():
         result = ingest_month(target["year"], target["month"])
         return asdict(result)
 
-    @task(trigger_rule="all_done")
-    def dbt_run():
-        # TODO Phase 3: replace with dbt run --select +fct_trip+
-        print("TODO Phase 3: dbt run --select +fct_trip+")
-
-    @task(trigger_rule="all_done")
-    def dbt_test():
-        # TODO Phase 3: replace with dbt test
-        print("TODO Phase 3: dbt test")
+    dbt_run = BashOperator(
+        task_id="dbt_run_core",
+        bash_command=(
+            "cd /opt/airflow/dbt && dbt deps && dbt seed && "
+            "dbt run --exclude tag:analytics"
+        ),
+        trigger_rule="none_failed",
+        retries=0,
+    )
+    dbt_test = BashOperator(
+        task_id="dbt_test_core",
+        bash_command="cd /opt/airflow/dbt && dbt test --exclude tag:analytics",
+        trigger_rule="none_failed",
+        retries=0,
+    )
+    dbt_publish_analytics = BashOperator(
+        task_id="dbt_publish_analytics",
+        bash_command="cd /opt/airflow/dbt && dbt run --select tag:analytics",
+        retries=0,
+    )
 
     @task(trigger_rule="all_done")
     def notify_summary(results: list[dict]):
@@ -62,7 +75,7 @@ def backfill():
 
     months = list_months()
     results = ingest_one.expand(target=months)
-    results >> dbt_run() >> dbt_test() >> notify_summary(results)
 
+    results >> dbt_run >> dbt_test >> dbt_publish_analytics >> notify_summary(results)
 
 backfill()
