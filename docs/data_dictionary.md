@@ -40,7 +40,7 @@ The current staging model casts `ratecodeid` directly to a small integer. An emp
 
 This means a missing code prevents a rate-specific classification. It does not, by itself, establish that the recorded trip, timestamps, or amount are invalid. Project policy: keep the trip eligible for non-rate metrics when its other checks pass; show it in the Unknown bucket for rate-specific charts and preserve the missing-code flag.
 
-Current demo-warehouse counts by source month (queried 2026-12-01):
+Rate-code counts for the six-month demonstration backfill, queried 2026-12-01:
 
 | Source month | SQL NULL rate codes | Explicit `99` codes |
 |---|---:|---:|
@@ -51,7 +51,7 @@ Current demo-warehouse counts by source month (queried 2026-12-01):
 | 2025-02 | 806,937 | 39,132 |
 | 2025-03 | 916,663 | 43,988 |
 
-These counts describe the loaded demonstration data and may change if the source files are replaced or the warehouse is rebuilt.
+These counts describe the six-month demonstration backfill (October 2024–March 2025) at the time of the query. A separate April 2025 manual monthly-pipeline run was ingested on 2026-12-04, so April is not represented in this table. Counts may change if source files are replaced or the warehouse is rebuilt.
 I counted the field directly in each landed Parquet file and in `bronze.yellow_trips`; the monthly SQL `NULL` and `99` counts match in both places. The missing values are present in the source files, rather than being introduced by dbt staging.
 
 ### `silver.stg_taxi_zones`
