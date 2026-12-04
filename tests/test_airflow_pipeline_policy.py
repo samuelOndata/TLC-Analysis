@@ -1,6 +1,6 @@
 import pytest
 
-from ingestion.pipeline_policy import dbt_refresh_task_id
+from ingestion.pipeline_policy import backfill_dbt_task_id, dbt_refresh_task_id
 
 
 @pytest.mark.parametrize(
@@ -28,3 +28,16 @@ def test_unexpected_ingestion_status_fails_closed():
 def test_unexpected_zone_status_fails_closed():
     with pytest.raises(ValueError, match="Unexpected zone lookup status"):
         dbt_refresh_task_id({"status": "skipped"}, {"status": "failed"})
+
+
+@pytest.mark.parametrize(
+    ("results", "expected"),
+    [
+        ([{"status": "skipped"}] * 6, "dbt_not_needed"),
+        ([{"status": "skipped"}] * 5 + [{"status": "ingested"}], "dbt_run_core"),
+        ([{"status": "skipped"}] * 5 + [{"status": "skipped", "drift_detected": True}], "dbt_run_core"),
+        ([{"status": "skipped"}] * 5 + [{"status": "failed"}], "dbt_not_needed"),
+    ],
+)
+def test_backfill_refreshes_dbt_only_when_an_input_changed(results, expected):
+    assert backfill_dbt_task_id(results) == expected
