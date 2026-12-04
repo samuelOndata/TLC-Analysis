@@ -8,7 +8,7 @@ The Compose stack now includes:
 - `superset-init`, which upgrades Superset's metadata schema, creates the configured administrator only if it does not already exist, and initializes Superset roles.
 - `superset`, the official `apache/superset:6.0.0` image, with a persistent `superset_home` volume and a localhost-only web port.
 
-The stack uses the official Superset image; it does not build a custom Superset image. The image starts through Superset's bootstrap script and installs `psycopg2-binary` from `superset/requirements-local.txt` at runtime so both the metadata database and warehouse PostgreSQL connection have a driver. This requires package-registry network access during startup. Example dashboards are disabled to avoid loading sample data.
+The stack uses the official Superset image; it does not build a custom Superset image. The image starts through Superset's bootstrap script and installs `psycopg2-binary` from `visualisation/superset/requirements-local.txt` at runtime so both the metadata database and warehouse PostgreSQL connection have a driver. This requires package-registry network access during startup. Example dashboards are disabled to avoid loading sample data.
 
 ## Before starting Compose
 
@@ -25,15 +25,17 @@ When you are ready to start the stack, run `docker compose up -d`. Superset will
 
 ## Connect the warehouse in Superset
 
-The Superset web service is initialized and ready. The warehouse connection and dashboard metadata live in Superset's metadata database, so they are lost if that volume is removed. An importable six-dashboard export is stored at [`superset/exports/nyc_taxi_six_dashboards.zip`](../superset/exports/nyc_taxi_six_dashboards.zip). It includes dashboard, chart, dataset, and connection metadata, but no warehouse rows or password.
+The Superset web service is initialized and ready. The warehouse connection and dashboard metadata live in Superset's metadata database, so they are lost if that volume is removed. An importable six-dashboard export is stored at [`visualisation/superset/exports/nyc_taxi_six_dashboards.zip`](../visualisation/superset/exports/nyc_taxi_six_dashboards.zip). It includes dashboard, chart, dataset, and connection metadata, but no warehouse rows or password.
 
-For a fresh Superset metadata database, import the bundle after the `analytics` models have been built. The exact command and post-import connection step are in [`the bundle README`](../superset/exports/README.md). The warehouse connection URI is:
+For a fresh Superset metadata database, import the bundle after the `analytics` models have been built. The exact command and post-import connection step are in [`the bundle README`](../visualisation/superset/exports/README.md). The warehouse connection URI is:
 
 ```text
 postgresql+psycopg2://superset_reader:<SUPERSET_PASSWORD>@postgres:5432/warehouse
 ```
 
 If the password contains URI-special characters, URL-encode it before using the connection string. Use the Docker service hostname `postgres`, not `localhost`.
+
+The bundled warehouse connection is exposed in SQL Lab so the database appears in its selector. If SQL Lab shows **No results**, open **Settings → Database Connections → NYC Taxi Warehouse (Analytics) → Edit**, enable **Expose in SQL Lab**, save, and reload SQL Lab. This option controls SQL Lab visibility; it does not prevent dashboards from using the database connection.
 
 Register these analytics models as datasets:
 

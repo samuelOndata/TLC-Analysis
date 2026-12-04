@@ -4,9 +4,9 @@ This checklist separates captures already supplied from evidence still to collec
 
 ## 1. Docker Compose startup and health
 
-The supplied Docker Desktop image shows the stack running, but it is a mid-run snapshot, the service list is cut off, and it does not prove a clean start with every service healthy. Capture `docker compose ps` or Docker Desktop after a clean startup, with all application services visible.
+The latest Docker Desktop image shows the full 11-item Compose project: all long-running application services have green running indicators, while the one-shot `*-init` containers are stopped after their initialization work. The screenshot does not display Docker health-check labels, so use `docker compose ps` if explicit `healthy` status evidence is required.
 
-![Docker Desktop containers](evidence/01_docker_compose_services.png)
+![Full Compose project running](evidence/24_docker_compose_stack_running.png)
 
 ## 2. Airflow ingestion success
 
@@ -18,15 +18,21 @@ The backfill log shows 6 months ingested, 0 skipped, 0 failed, 1 drift event, an
 
 ## 3. Idempotent rerun or recovery
 
-No supplied screenshot proves that the same April 2025 source checksum was skipped, or shows a failed task recovering on retry. Capture the `ingest` task log with the target month and `skipped` result/checksum, or show the failed attempt and successful retry together.
+The first Airflow capture demonstrates the conditional path: both inputs report `skipped`, `dbt=skipped (inputs unchanged)`, and `dbt_not_needed` succeeds while the dbt tasks are skipped. The second capture's `ingest` XCom identifies the target as April 2025 and reports `status='skipped'` with `error='already_ingested'` and its batch ID. This is evidence that the same already-loaded batch was not ingested again; the checksum value itself is not displayed. The separate `row_count` and `schema_hash` XCom cells show UI loading errors, but the overall `return_value` with the relevant result is visible.
 
-**Image:** _Still needed._
+![Unchanged inputs route around dbt](evidence/15_airflow_unchanged_inputs_skip_dbt.png)
+
+![April 2025 ingestion skipped as already ingested](evidence/18_airflow_april_2025_already_ingested_xcom.png)
 
 ## 4. dbt quality gate and generated documentation
 
-The supplied April rerun image is an intermediate state, not evidence that the dbt quality gate passed. At the time of the capture, `dbt_run_month` was running. The current Airflow metadata check later showed `dbt_run_month` succeeded while `dbt_test_month` was still running. Capture a completed successful test summary and Analytics publication after both finish.
+The supplied April rerun image is an intermediate state, not evidence that the dbt quality gate passed. The later rerun evidence is documented in section 3. The `dbt_test_month` capture shows all 59 core data tests passing, with zero warnings/errors/skips and exit code 0. The `publish_analytics` capture shows the downstream Analytics dbt step completing successfully: 8 of 8 Analytics models passed and the command exited with code 0.
 
 ![April rerun: dbt task in progress, not a passing-gate result](evidence/04_april_rerun_dbt_in_progress.png)
+
+![Core dbt test summary: 59 passed](evidence/25_airflow_dbt_core_tests_59_pass.png)
+
+![Analytics models published successfully](evidence/19_airflow_publish_analytics_success.png)
 
 ### Open the dbt docs site and capture lineage
 
@@ -38,11 +44,15 @@ python -m http.server 8081 --directory engineering/dbt/target
 
 Keep that terminal open and visit <http://localhost:8081>. Capture the page with the dbt project/model list and lineage graph visible; expand a model if needed to show its description and upstream/downstream relationships. Stop the server with `Ctrl+C`. Do not use `file://` to open `index.html`, because the dbt docs site loads its manifest and catalog as web resources.
 
-**dbt docs screenshot:** _Still needed._
+The submitted dbt docs screenshots now show the generated lineage graph and the `fct_trip` model page, including its incremental materialization, relation, model description, columns, and tests. They are useful evidence that the documentation site was generated and opened successfully.
+
+![Generated dbt lineage graph](evidence/13_dbt_lineage_graph.png)
+
+![dbt documentation page for fct_trip](evidence/14_dbt_model_documentation_fct_trip.png)
 
 ## 5–10. Six Superset dashboards
 
-The supplied images show the dashboard titles and populated KPI/chart areas. Some show yellow warning icons, and the date filter is not demonstrated, so treat these as visual captures only until the warnings are understood and the date filter is checked. Recapture any dashboard that still shows a warning or error in the final review.
+The supplied images show the dashboard titles and populated KPI/chart areas. Some show yellow warning icons, and the date filter is not demonstrated. Per the user's instruction, keep the dashboards as captured for now and handle visual fixes later; these remaining checks are follow-up work, not a request to recapture them now.
 
 ### 01 Executive Pulse
 
@@ -74,21 +84,33 @@ The dashboard-list image is supplementary: it shows the six published dashboards
 
 ## 11. Assistant grounded answer and follow-up
 
-No assistant chat screenshot was supplied. Capture a supported question with its answer, metric/source details and result chart, followed by a multi-turn request that changes one filter while preserving the measure and period.
+The supported October 2024 revenue-by-pickup-borough question, its textual result, and chart preview are captured in the first image. The two new captures show a multi-turn question about trips by pickup borough in October 2024 followed by “Now do the same for Queens”; the assistant retains the metric and month and narrows the borough to Queens. The assistant's Superset draft review action is also visible in the revenue answer image. The validated details are collapsed in these captures.
 
-**Image:** _Still needed._
+![Assistant answer with borough revenue chart and draft review action](evidence/16_assistant_grounded_answer_chart_draft.png)
+
+![Assistant trips by pickup borough in October 2024](evidence/20_assistant_multiturn_borough_counts.png)
+
+![Multi-turn follow-up narrowed to Queens](evidence/21_assistant_multiturn_queens_followup.png)
 
 ## 12. Assistant safeguard or unpublished draft
 
-This Superset screenshot shows a rendered AI chart with a visible **Draft** badge, so it proves the dashboard remains unpublished. For the technical demonstration, also capture the assistant's draft request and review/publish step if you want to show the complete flow.
+The assistant capture shows the created draft awaiting review, with an **Open dashboard** link and **Review and publish** action. The Superset capture confirms the resulting chart is in a dashboard marked **Draft**, not Published. Together they show creation and the unpublished review state; do not publish it during evidence capture unless the exam requires that action.
+
+![Assistant draft awaiting review](evidence/16_assistant_grounded_answer_chart_draft.png)
 
 ![Unpublished AI dashboard draft](evidence/12_superset_ai_draft.png)
 
+The following capture also demonstrates the assistant refusing a question outside the approved taxi analytics catalogue.
+
+![Unsupported request refused](evidence/17_assistant_unsupported_request_refusal.png)
+
 ## 13. Metric reconciliation
 
-No reconciliation screenshots were supplied. Capture the same metric, period, and filters in dbt/PostgreSQL, Superset, and the assistant. The values must agree; use the detailed record in [`metric_reconciliation_record.md`](metric_reconciliation_record.md) to select the comparison.
+The numerical reconciliation is recorded in [`metric_reconciliation_record.md`](metric_reconciliation_record.md): October 2024 TLC-reported revenue by pickup borough, with matching values across dbt/PostgreSQL, Superset SQL Lab, and the assistant. The new PostgreSQL and SQL Lab captures show the same seven borough rows and matching amounts; the assistant answer/chart is captured in section 11. Keep the metric (`total_revenue`), month (October 2024), grouping (pickup borough), and approved-data rule identical on all three surfaces.
 
-**Images:** _Still needed: one per surface, or a readable composite._
+![Reconciliation query results in PostgreSQL](evidence/22_reconciliation_postgres_psql.png)
+
+![Same reconciliation query results in Superset SQL Lab](evidence/23_reconciliation_superset_sql_lab.png)
 
 ## Live demonstration
 
@@ -98,13 +120,16 @@ The exam also asks you to demonstrate an Airflow run, dbt lineage and quality-te
 
 ## Capture status
 
-- [ ] Clean Compose startup with all services healthy (a running snapshot is attached)
+- [x] Full Compose project state captured; explicit health labels are not visible
 - [x] Successful backfill and reference-data run captures attached
-- [ ] Idempotent skip or recovery proof
-- [ ] Completed core dbt tests and Analytics publication
-- [ ] dbt docs lineage screenshot
+- [x] Conditional dbt skip after both inputs were unchanged
+- [x] April 2025 `already_ingested` result and conditional dbt skip documented
+- [x] Completed core dbt tests (59 passed, 0 warnings/errors)
+- [x] Analytics publication succeeded (8 Analytics models)
+- [x] dbt docs lineage and model documentation screenshots attached
 - [x] Six dashboard captures attached; warning and date-filter checks remain
-- [ ] Assistant grounded answer and follow-up
-- [x] Superset AI draft shown as unpublished; chat-side review flow remains
-- [ ] Metric reconciliation across dbt/PostgreSQL, Superset, and assistant
+- [x] Assistant grounded answer and chart preview
+- [x] Multi-turn assistant follow-up that changes a filter
+- [x] Unsupported request refused; assistant and Superset draft review state shown
+- [x] Metric reconciliation evidence across PostgreSQL, Superset SQL Lab, and assistant
 - [ ] Live demonstration evidence

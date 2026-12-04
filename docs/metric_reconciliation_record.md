@@ -15,6 +15,12 @@ Observed live on 2026-12-04 against the running warehouse. The same approved mon
 | Model / API | Ollama `qwen3:1.7b`; API provenance reports approved monthly aggregate |
 | Superset | Database “NYC Taxi Warehouse (Analytics)”, SQL Lab query ID 1, status `success` |
 
+## Screenshot evidence
+
+- PostgreSQL / `psql`: [`evidence/22_reconciliation_postgres_psql.png`](evidence/22_reconciliation_postgres_psql.png)
+- Superset SQL Lab: [`evidence/23_reconciliation_superset_sql_lab.png`](evidence/23_reconciliation_superset_sql_lab.png)
+- Assistant answer and chart: [`evidence/16_assistant_grounded_answer_chart_draft.png`](evidence/16_assistant_grounded_answer_chart_draft.png)
+
 ## Results by pickup borough
 
 | Pickup borough | dbt/PostgreSQL (USD) | Superset SQL Lab (USD) | AI response (USD) | Difference |

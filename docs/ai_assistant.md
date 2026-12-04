@@ -27,7 +27,7 @@ The Compose default is `AI_LLM_BASE_URL=http://host.docker.internal:11434` and `
 
 Analysis and chart previews work independently of Superset write permissions. To stage/publish a chart draft:
 
-1. Import [`superset/exports/nyc_taxi_six_dashboards.zip`](../superset/exports/nyc_taxi_six_dashboards.zip) after the Analytics models exist. The bundle registers `analytics.agg_executive_pulse` and its governed metrics.
+1. Import [`visualisation/superset/exports/nyc_taxi_six_dashboards.zip`](../visualisation/superset/exports/nyc_taxi_six_dashboards.zip) after the Analytics models exist. The bundle registers `analytics.agg_executive_pulse` and its governed metrics.
 2. Create a dedicated Superset account and a limited `AI Chart Builder` role. Grant datasource access only to `analytics.agg_executive_pulse`, plus the chart create/edit, dashboard create/edit, CSRF, and explore permissions. Do not use the Superset administrator account.
 3. Set `AI_SUPERSET_USERNAME`, `AI_SUPERSET_PASSWORD`, and `AI_SUPERSET_DATASET_ID` in `.env`. The dataset id is shown in the Superset dataset URL and can differ after a fresh metadata database. `AI_SUPERSET_URL` is the Docker-internal API address; `AI_SUPERSET_PUBLIC_URL` is the browser-facing dashboard address (default `http://localhost:8088`).
 
