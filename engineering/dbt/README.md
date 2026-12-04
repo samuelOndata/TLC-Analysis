@@ -8,7 +8,9 @@ the dbt manifest, warehouse catalog, and model lineage.
 ## Generate the documentation
 
 Both `nyc_taxi_backfill` and the scheduled `nyc_taxi_pipeline` DAG run this command
-after the core dbt tests pass and the Analytics models are published. The result is written under
+after the core dbt tests pass and the Analytics models are published, when their
+ingestion inputs have changed. A rerun with unchanged inputs skips the dbt chain
+and documentation generation. The result is written under
 `engineering/dbt/target/` on the host because the dbt project is bind-mounted into
 the Airflow containers. A failed docs task is visible separately from the core dbt
 test and analytics publication tasks.
