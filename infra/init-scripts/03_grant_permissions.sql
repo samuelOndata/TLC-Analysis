@@ -63,6 +63,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE transformer IN SCHEMA analytics
 -- ============================================================
 -- ai_readonly: analytics views ONLY (no gold, no silver, no bronze)
 -- ============================================================
+REVOKE ALL ON SCHEMA bronze, silver, gold FROM ai_readonly;
+REVOKE SELECT ON ALL TABLES IN SCHEMA bronze, silver, gold FROM ai_readonly;
+
 GRANT USAGE ON SCHEMA analytics TO ai_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA analytics TO ai_readonly;
 
