@@ -43,6 +43,18 @@ env/
 ENV/
 .python-version
 
+# ============================================================
+# Node / Next.js (web frontend)
+# ============================================================
+web/node_modules/
+web/.next/
+web/out/
+web/.turbo/
+web/coverage/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
 # Jupyter
 .ipynb_checkpoints/
 *.ipynb_checkpoints

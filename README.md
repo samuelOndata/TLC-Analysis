@@ -36,7 +36,7 @@ See [architecture](docs/architecture.md), [source contract](docs/source_contract
 | `ingestion/` | TLC downloads, MinIO landing, Bronze loading, manifest and reference data |
 | `orchestration/airflow/dags/` | Scheduled pipeline, one-shot backfill, reference-data workflows |
 | `engineering/dbt/` | dbt project, tests, macros, seeds, 12-metric catalogue and six dashboard aggregates |
-| `superset/exports/` | Importable six-dashboard bundle and setup notes |
+| `visualisation/superset/` | Superset configuration, dashboard export bundle, and setup notes |
 | `app/` | FastAPI API, metric planner/query compiler and Superset draft integration |
 | `web/` | Next.js chat interface |
 | `tests/` | AI API regression suite, evaluation pack and sample output |
@@ -77,7 +77,7 @@ See [architecture](docs/architecture.md), [source contract](docs/source_contract
    | Taxi Insight Hub | <http://localhost:3000> |
    | FastAPI docs | <http://localhost:8000/docs> |
    | MinIO console | <http://localhost:9001> |
-   | pgAdmin | <http://localhost:5050> |
+   <!-- | pgAdmin | <http://localhost:5050> | -->
 
    Credentials are set in `.env.example` and overridden through `.env`. Change all development defaults before sharing or exposing the services.
 
@@ -95,7 +95,7 @@ The detailed rules and caveats live in the [data dictionary](docs/data_dictionar
 
 ## Six Superset dashboards
 
-The importable bundle is [`superset/exports/nyc_taxi_six_dashboards.zip`](superset/exports/nyc_taxi_six_dashboards.zip). Its export contains six dashboards, 39 charts (19 KPI cards and 20 supporting charts), six Analytics datasets and connection metadata (the warehouse password is omitted). The dashboard themes are:
+The importable bundle is [`visualisation/superset/exports/nyc_taxi_six_dashboards.zip`](visualisation/superset/exports/nyc_taxi_six_dashboards.zip). Its export contains six dashboards, 39 charts (19 KPI cards and 20 supporting charts), six Analytics datasets and connection metadata (the warehouse password is omitted). The dashboard themes are:
 
 1. **Executive Pulse** — valid trips, TLC-reported revenue and valid-trip rate, with weekly/monthly trends, borough contribution, and data approval/reconciliation/freshness context.
 2. **Demand Rhythm** — valid trips, airport-trip share and average distance, with pickup-hour, weekday and borough demand patterns.
@@ -104,7 +104,7 @@ The importable bundle is [`superset/exports/nyc_taxi_six_dashboards.zip`](supers
 5. **Service Efficiency and Anomalies** — source rows, suspect/invalid records and quality-flag events, with monthly quality and route-duration diagnostics.
 6. **City and Airport Strategy** — valid trips, airport-trip share and TLC-reported revenue, with monthly airport patterns and geography-segment detail.
 
-The detailed chart list and KPI definitions are in [`superset/exports/README.md`](superset/exports/README.md). These dashboards frame decisions; they do not establish causation. Executive and geography KPI totals use monthly grain to avoid adding weekly and monthly rows together. The service/anomaly dashboard intentionally includes unapproved months for diagnostics and should be read as a quality view. Import instructions and caveats are in the [Superset guide](docs/superset_setup.md). Recheck every chart in the target Superset instance after import; visualization-plugin or version differences can affect rendering.
+The detailed chart list and KPI definitions are in [`visualisation/superset/exports/README.md`](visualisation/superset/exports/README.md). These dashboards frame decisions; they do not establish causation. Executive and geography KPI totals use monthly grain to avoid adding weekly and monthly rows together. The service/anomaly dashboard intentionally includes unapproved months for diagnostics and should be read as a quality view. Import instructions and caveats are in the [Superset guide](docs/superset_setup.md). Recheck every chart in the target Superset instance after import; visualization-plugin or version differences can affect rendering.
 
 ## Governed AI assistant
 
@@ -114,9 +114,11 @@ The API currently has faster aggregate routes for trip demand and selected full-
 
 ## Automated evaluation
 
-The Q10 evaluation pack contains 21 cases with expected intent, metric/filter interpretation, expected behavior and observed outcomes, including a read-only full-project smoke test. Reproducible offline and live commands and sample output are in [`tests/README.md`](tests/README.md) and [`tests/sample_test_output.txt`](tests/sample_test_output.txt). Run the offline suite with:
+The Q10 evaluation pack contains 22 cases with expected intent, metric/filter interpretation, expected behavior and observed outcomes, including a read-only full-project smoke test. Reproducible offline and live commands and sample output are in [`tests/README.md`](tests/README.md) and [`tests/sample_test_output.txt`](tests/sample_test_output.txt). Run the offline suite with:
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r tests/requirements.txt
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
@@ -124,10 +126,10 @@ The live smoke test requires the running services and Ollama and is explicitly e
 
 For an end-to-end smoke across Airflow/DAG discovery, MinIO, all warehouse layers, Superset dashboards/SQL Lab and chat, run the full-project command documented in [`tests/README.md`](tests/README.md) with `PROJECT_E2E=1`. It leaves warehouse data unchanged but records a SQL Lab query in Superset metadata.
 
-## Evidence and remaining verification
+## Evidence and submission
 
-The repository includes the dashboard export, metric catalogue, AI evaluation matrix, generated dbt docs site, live test output and cross-surface reconciliation. The portable source archive is [`submission/nyc_taxi_project_submission.zip`](submission/nyc_taxi_project_submission.zip); it excludes secrets, local volumes and warehouse source data. Before final submission, capture fresh evidence from the target environment for: a clean Compose startup; a successful ingestion and safe rerun/failure recovery; all six Superset dashboards rendering correctly in the browser; and the required screenshots/demo recording or live walkthrough. The full-project smoke and metric reconciliation already cover the populated local stack and are documented under `tests/` and `docs/`.
+The repository includes the dashboard export, metric catalogue, AI evaluation matrix, generated dbt docs site, test output and metric reconciliation record. The portable source archive is [`submission/nyc_taxi_project_submission.zip`](submission/nyc_taxi_project_submission.zip); it excludes secrets, local volumes and warehouse source data. For screenshots and remaining live-demo evidence, use [`docs/evidence_checklist.md`](docs/evidence_checklist.md). Run outcomes and recovery observations belong in the evaluation pack and sample output, rather than in this setup guide, because container and disk status change over time.
 
 To generate and view the dbt model documentation site, follow [`engineering/dbt/README.md`](engineering/dbt/README.md). The model and column descriptions are maintained in the YAML files alongside the dbt models; the generated site export is [`docs/dbt_docs_site.zip`](docs/dbt_docs_site.zip).
 
-See [documentation index](docs/README.md), [known limitations](docs/limitations.md), [evaluation cases](tests/evaluation_pack.md), [prompt comparison results](docs/prompt_variants.md), and the [metric reconciliation record](docs/metric_reconciliation_template.md).
+See [documentation index](docs/README.md), [known limitations](docs/limitations.md), [submission evidence checklist](docs/evidence_checklist.md), [evaluation cases](tests/evaluation_pack.md), [prompt comparison results](docs/prompt_variants.md), and the [metric reconciliation record](docs/metric_reconciliation_record.md).

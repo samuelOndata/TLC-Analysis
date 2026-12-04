@@ -1,0 +1,73 @@
+Verification snapshot: 2026-12-04
+
+Offline Python/API regression suite
+Command: .\.venv\Scripts\python.exe -m pytest -q
+Result: 27 passed, 3 skipped, 1 deprecation warning in 1.58s
+The three live tests are skipped unless AI_E2E=1 or PROJECT_E2E=1.
+
+Live end-to-end smoke suite
+Command: $env:AI_E2E="1"; $env:PROJECT_E2E="1"; .\.venv\Scripts\python.exe -m pytest tests\e2e -q
+Result: 3 passed in 124.60s
+Coverage: two live assistant requests through Ollama, FastAPI and PostgreSQL; plus a TLC landing object in MinIO, Airflow health and DAG discovery, Next.js/FastAPI health, populated Bronze/Silver/Gold/Analytics layers, six imported Superset dashboards, supported chart types, one KPI and one supporting chart query from each dashboard, and equality between Superset SQL Lab and the assistant for October 2024 revenue by pickup borough. The test does not reload the six-month backfill or write warehouse data.
+Repeatability note: an initial repeat exposed Superset's unique SQL Lab client_id requirement. The test now generates a fresh ID; the complete live suite passed on rerun.
+
+dbt documentation generation
+Command: docker compose exec airflow-scheduler bash -lc "cd /opt/airflow/dbt && dbt docs generate --profiles-dir /opt/airflow/dbt"
+Result: dbt 1.11.17 / dbt-postgres 1.11.0; found 19 models, 59 data tests, 2 seeds, 3 sources; catalog written to target/catalog.json.
+Portable generated site: docs/dbt_docs_site.zip (index.html, manifest.json, catalog.json).
+
+Airflow dbt documentation task check
+Command: docker compose exec -T airflow-scheduler airflow tasks test nyc_taxi_backfill dbt_docs_generate 2026-12-04T00:00:00+00:00
+Result: SUCCESS. The task ran `dbt docs generate --profiles-dir /opt/airflow/dbt` in the scheduler container; dbt found 19 models, 59 data tests, 2 seeds, and 3 sources and wrote target/catalog.json.
+Generated target artifacts verified on the host through the dbt bind mount: index.html, manifest.json, catalog.json. This task-only check did not run ingestion, dbt models, or dbt data tests.
+
+Airflow monthly-pipeline dbt documentation task check
+Command: docker compose exec -T airflow-scheduler airflow tasks test nyc_taxi_pipeline dbt_docs_generate 2026-12-04T00:00:00+00:00
+Result: SUCCESS. dbt 1.11.17 found 19 models, 59 data tests, 2 seeds, and 3 sources; Catalog written to /opt/airflow/dbt/target/catalog.json.
+This task-only check did not run monthly ingestion, dbt models, or dbt data tests.
+
+Airflow manual month-override target resolution
+Command: docker compose exec -T airflow-scheduler airflow tasks test nyc_taxi_pipeline resolve_target 2026-12-04T00:00:00+00:00 --task-params '{"year":2025,"month":"04"}'
+Result: SUCCESS. Returned value was {'year': 2025, 'month': 4}.
+Historical Airflow state at the time of the resolver check: the manual run config contained year=2025/month="04" but was queued behind scheduled__2026-10-05T06:00:00+00:00 because max_active_runs=1. That scheduled run was retrying check_source after HTTP 403 for the November 2026 file. This historical state was later cleared; see the latest run note below.
+
+dbt data tests
+Command: docker compose exec airflow-scheduler bash -lc "cd /opt/airflow/dbt && dbt test --profiles-dir /opt/airflow/dbt"
+Result: PASS=59 WARN=0 ERROR=0 SKIP=0 NO-OP=0 TOTAL=59.
+This successful standalone test command is a historical run. The later April monthly DAG test run was interrupted separately; see the latest Airflow run note below.
+
+Cross-surface metric reconciliation
+Metric: October 2024 TLC-reported revenue by pickup borough, approved monthly data.
+Outcome: the dbt-built PostgreSQL aggregate, Superset SQL Lab and AI API returned identical values to the cent for all seven boroughs; see docs/metric_reconciliation_record.md.
+
+Prompt comparison
+Model: qwen3:1.7b, temperature 0. Three prompt variants were each run against normal, broad demand and unsupported requests. All recognized revenue/grouping and refused driver-salary data; all omitted the explicit month in their raw plans. Deterministic date extraction now preserves that month, covered by a planner regression and live smoke. Full observations are in docs/prompt_variants.md.
+
+April 2025 manual pipeline run — first attempt and recovery history, 2026-12-04
+Requested target: year=2025, month="04"; resolver returned integer month 4.
+Ingestion: SUCCESS, 3,970,553 rows.
+Core dbt build: SUCCESS, 11 of 11 selected core models, completed in 8m 47.95s.
+Core dbt tests: INTERRUPTED. Last persisted log shows 25 of 59 tests passed and test 26 started; no dbt completion summary was written.
+Analytics publication / dbt docs generation: NOT REACHED in attempt 1.
+Cause evidence: Docker Desktop stopped responding. WSL kernel logs show page-allocation failures (including Airflow scheduler) followed by virtual disk sdc being taken offline and read/write I/O errors. Docker Desktop was restarted afterward. PostgreSQL logs report unclean shutdown, WAL redo/recovery, checkpoint completion, then "database system is ready to accept connections". The underlying Docker/WSL fault is not conclusively identified.
+Recovery observed after the first restart: Compose showed PostgreSQL, Airflow scheduler/webserver, Superset, MinIO, and assistant services healthy. `pg_isready` reported accepting connections. Airflow reset the orphaned `dbt_test_month` task and started try 2 without rerunning ingestion or the successful core build. Try 2 passed all 59 core dbt tests.
+
+Subsequent Analytics publication failure: at 16:36:40 UTC PostgreSQL logged `PANIC: could not fdatasync file "000000010000001300000084": Input/output error` during COMMIT. Docker VM logs at the same time record ext4 write I/O errors on `/dev/sdd`, including failure writing the superblock. A page-allocation failure was recorded at 16:35:26. The dbt task logged `[Errno 5] Input/output error` for the first two Analytics models; later Analytics models were skipped and this run did not reach `dbt_docs_generate`.
+
+Docker Desktop's backend exited at 16:49:12 UTC and relaunched at 16:50:52. Compose stop/container-delete requests were recorded at 16:54:45. At the time of this check no project containers remained, but the four named project volumes (including `tlc-analysis_pg_data`) still existed. Windows C: had 1.87 GB free at 16:58 and `docker_data.vhdx` measured about 125.35 GB. Low host free space is the leading explanation for the virtual-disk write errors, but exact free space at failure time is unavailable and Windows System logs had no matching physical-disk/NTFS error; root cause is therefore probable, not proven. Preserve volumes, free several tens of GB on C: before another heavy run, and verify fresh PostgreSQL recovery logs. Do not delete or move the VHDX or run `docker compose down -v`.
+
+
+Intermediate recovery check after restart — 2026-12-04 17:13 UTC (superseded by the final result below)
+Compose: project services healthy.
+PostgreSQL: automatic WAL recovery completed; recovery checkpoint completed in 0.083 seconds; accepting connections.
+Airflow: ingestion, core dbt build (11/11 models), and core tests (59/59) are successful. `publish_analytics` is RUNNING on attempt 2; first aggregate model started at 17:08:22 UTC. `dbt_docs_generate` is still PENDING.
+Host storage: C: free space measured at 10.16 GB. This is improved from the earlier 1.87 GB reading but remains limited. Do not claim the retry succeeded until Airflow records successful Analytics publication and docs generation.
+
+Final Airflow run verification — 2026-12-04
+Command: docker compose exec -T airflow-scheduler airflow dags list-runs --dag-id nyc_taxi_pipeline -o table
+April run: manual__2026-12-04T14:45:37+00:00; conf year=2025/month="04"; DAG state SUCCESS.
+Tasks: ingestion, core dbt build, dbt_test_month, publish_analytics, dbt_docs_generate, and notify all SUCCESS. Ingestion loaded 3,970,553 rows; all 59 core dbt tests passed; all 8 Analytics models were published. Airflow task states were checked with `airflow tasks states-for-dag-run`.
+
+Idempotent rerun after conditional branching — 2026-12-04
+Run: manual__2026-12-04T20:06:05+00:00; conf year=2025/month=4; DAG state SUCCESS.
+Ingestion XCom: status=skipped, error=already_ingested. Zone lookup: skipped. `route_dbt` selected `dbt_not_needed`; core run, tests, Analytics publication and docs tasks were skipped; `notify` succeeded. This confirms the unchanged-input branch avoids dbt work on a subsequent run.
