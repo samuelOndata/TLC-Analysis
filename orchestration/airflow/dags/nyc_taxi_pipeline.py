@@ -4,7 +4,10 @@ from datetime import timedelta
 import pendulum
 import requests
 from airflow.decorators import dag, task
+from airflow.exceptions import AirflowException
 from airflow.operators.bash import BashOperator
+from airflow.operators.python import get_current_context
+from airflow.utils.types import DagRunType
 from ingestion import config
 from ingestion.pipeline import ingest_month
 from ingestion.reference import ingest_zone_lookup
@@ -25,14 +28,35 @@ from common.callbacks import on_failure
     },
     tags=["production"],
 )
+
 def pipeline():
 
     @task
     def resolve_target(params) -> dict:
-        if params.get("year") and params.get("month"):
-            return {"year": params["year"], "month": params["month"]}
-        prev = pendulum.now().subtract(months=1)
-        return {"year": prev.year, "month": prev.month}
+        requested_year = params.get("year")
+        requested_month = params.get("month")
+        if requested_year not in (None, "") or requested_month not in (None, ""):
+            if requested_year in (None, "") or requested_month in (None, ""):
+                raise ValueError("Set both year and month for a manual backfill.")
+            try:
+                year = int(requested_year)
+                month = int(requested_month)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("year and month must be integers.") from exc
+            if not 1 <= month <= 12:
+                raise ValueError("month must be between 1 and 12.")
+            return {"year": year, "month": month}
+
+        context = get_current_context()
+        dag_run = context["dag_run"]
+        if dag_run.run_type == DagRunType.SCHEDULED:
+            # The schedule's data interval start identifies the month to ingest.
+            # It stays fixed across retries, unlike pendulum.now().
+            target_period = context["data_interval_start"]
+        else:
+            # For a manual trigger without overrides, default to the previous month.
+            target_period = context["logical_date"].subtract(months=1)
+        return {"year": target_period.year, "month": target_period.month}
 
     @task(retries=6, retry_delay=timedelta(hours=12))
     def check_source(target: dict):
@@ -79,8 +103,11 @@ def pipeline():
         retries=0,
     )
 
-    @task(trigger_rule="all_done")
-    def notify(result: dict):
+    @task(trigger_rule="all_done", retries=0)
+    def notify(result: dict | None):
+        if result is None:
+            print("Pipeline produced no ingestion result; inspect upstream task failures.")
+            raise AirflowException("No ingestion result was produced by the pipeline.")
         print(f"Pipeline finished: status={result['status']} "
               f"rows={result.get('row_count')} drift={result.get('drift_detected')}")
 
