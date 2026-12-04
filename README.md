@@ -53,7 +53,25 @@ See [architecture](docs/architecture.md), [source contract](docs/source_contract
 
 ### Configure and start
 
-1. Copy `.env.example` to `.env` and replace the example credentials and secrets. Keep `.env` private; it is ignored by Git.
+1. Copy the environment and dbt configuration templates from the repository root. Choose the commands for your shell; they leave any existing local settings untouched.
+
+   **Windows PowerShell:**
+
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   if (-not (Test-Path engineering/dbt/profiles.yml)) { Copy-Item engineering/dbt/profiles.yml.example engineering/dbt/profiles.yml }
+   if (-not (Test-Path engineering/dbt/.user.yml)) { Copy-Item engineering/dbt/.user.yml.example engineering/dbt/.user.yml }
+   ```
+
+   **Linux/macOS (Bash):**
+
+   ```bash
+   [ -e .env ] || cp .env.example .env
+   [ -e engineering/dbt/profiles.yml ] || cp engineering/dbt/profiles.yml.example engineering/dbt/profiles.yml
+   [ -e engineering/dbt/.user.yml ] || cp engineering/dbt/.user.yml.example engineering/dbt/.user.yml
+   ```
+
+   Replace the example credentials and secrets in `.env`; keep `.env` private. The local dbt files are ignored by Git. `profiles.yml` reads the warehouse credentials from the `DBT_*` variables in `.env`.
 2. For the local AI assistant, install/start Ollama and pull the configured model once:
 
    ```powershell
@@ -116,19 +134,38 @@ The API currently has faster aggregate routes for trip demand and selected full-
 
 The Q10 evaluation pack contains 22 cases with expected intent, metric/filter interpretation, expected behavior and observed outcomes, including a read-only full-project smoke test. Reproducible offline and live commands and sample output are in [`tests/README.md`](tests/README.md) and [`tests/sample_test_output.txt`](tests/sample_test_output.txt). Run the offline suite with:
 
-```powershell
+Create the environment:
+
+```sh
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r tests/requirements.txt
-.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Activate it in your shell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+```bash
+source .venv/bin/activate
+```
+
+Then install dependencies and run the offline suite:
+
+```sh
+python -m pip install -r tests/requirements.txt
+python -m pytest -q
 ```
 
 The live smoke test requires the running services and Ollama and is explicitly enabled with `AI_E2E=1`. It is not part of the offline command.
 
 For an end-to-end smoke across Airflow/DAG discovery, MinIO, all warehouse layers, Superset dashboards/SQL Lab and chat, run the full-project command documented in [`tests/README.md`](tests/README.md) with `PROJECT_E2E=1`. It leaves warehouse data unchanged but records a SQL Lab query in Superset metadata.
 
-## Evidence and submission
+## Evidence
 
-The repository includes the dashboard export, metric catalogue, AI evaluation matrix, generated dbt docs site, test output and metric reconciliation record. The portable source archive is [`submission/nyc_taxi_project_submission.zip`](submission/nyc_taxi_project_submission.zip); it excludes secrets, local volumes and warehouse source data. For screenshots and remaining live-demo evidence, use [`docs/evidence_checklist.md`](docs/evidence_checklist.md). Run outcomes and recovery observations belong in the evaluation pack and sample output, rather than in this setup guide, because container and disk status change over time.
+The repository includes the dashboard export, metric catalogue, AI evaluation matrix, generated dbt docs site, test output and metric reconciliation record. Screenshots and the live-demonstration checklist are in [`docs/evidence_checklist.md`](docs/evidence_checklist.md).
+
+The recorded live demonstration walks through the Airflow and dbt pipeline, Superset dashboards, cross-surface metric reconciliation, and the governed assistant. [Download the live demonstration video](https://github.com/samuelOndata/TLC-Analysis/releases/download/v1.0/Quick.Live.Demonstration.mp4) from GitHub Releases.
 
 To generate and view the dbt model documentation site, follow [`engineering/dbt/README.md`](engineering/dbt/README.md). The model and column descriptions are maintained in the YAML files alongside the dbt models; the generated site export is [`docs/dbt_docs_site.zip`](docs/dbt_docs_site.zip).
 

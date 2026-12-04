@@ -7,22 +7,40 @@ remain safe for users while logging useful server-side detail.
 
 Install the test dependencies from the project root:
 
-```powershell
+
+
+```sh
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r tests\requirements.txt
 ```
 
-Run the offline regression suite (the live test is skipped unless enabled):
+Activate the environment for your shell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\Activate.ps1
+```
+
+```bash
+source .venv/bin/activate
+```
+
+Then install dependencies and run the offline regression suite (the live test is skipped unless enabled):
+
+```sh
+python -m pip install -r tests/requirements.txt
+python -m pytest -q
 ```
 
 Run the live API smoke check after starting the stack and Ollama:
 
 ```powershell
 $env:AI_E2E = "1"
-.\.venv\Scripts\python.exe -m pytest tests\e2e -q
+python -m pytest tests\e2e -q
+```
+
+On Linux/macOS (Bash):
+
+```bash
+AI_E2E=1 python -m pytest tests/e2e -q
 ```
 
 The live check exercises the request path through the API, configured model,
@@ -34,7 +52,13 @@ Run the full-project smoke after starting the complete Compose stack:
 
 ```powershell
 $env:PROJECT_E2E = "1"
-.\.venv\Scripts\python.exe -m pytest tests\e2e\test_full_project_smoke.py -q
+python -m pytest tests\e2e\test_full_project_smoke.py -q
+```
+
+On Linux/macOS (Bash):
+
+```bash
+PROJECT_E2E=1 python -m pytest tests/e2e/test_full_project_smoke.py -q
 ```
 
 This checks a TLC landing object in MinIO, Airflow health and DAG discovery, the Next.js and FastAPI
