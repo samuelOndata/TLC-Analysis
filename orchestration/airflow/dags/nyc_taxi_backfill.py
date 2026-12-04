@@ -54,6 +54,14 @@ def backfill():
         bash_command="cd /opt/airflow/dbt && dbt run --select tag:analytics",
         retries=0,
     )
+    dbt_docs_generate = BashOperator(
+        task_id="dbt_docs_generate",
+        bash_command=(
+            "cd /opt/airflow/dbt && "
+            "dbt docs generate --profiles-dir /opt/airflow/dbt"
+        ),
+        retries=0,
+    )
 
     @task(trigger_rule="all_done")
     def notify_summary(results: list[dict]):
@@ -76,6 +84,7 @@ def backfill():
     months = list_months()
     results = ingest_one.expand(target=months)
 
-    results >> dbt_run >> dbt_test >> dbt_publish_analytics >> notify_summary(results)
+    results >> dbt_run >> dbt_test >> dbt_publish_analytics >> dbt_docs_generate
+    dbt_docs_generate >> notify_summary(results)
 
 backfill()

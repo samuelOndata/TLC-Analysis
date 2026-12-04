@@ -70,6 +70,14 @@ def pipeline():
         bash_command="cd /opt/airflow/dbt && dbt run --select tag:analytics",
         retries=0,
     )
+    dbt_docs_generate = BashOperator(
+        task_id="dbt_docs_generate",
+        bash_command=(
+            "cd /opt/airflow/dbt && "
+            "dbt docs generate --profiles-dir /opt/airflow/dbt"
+        ),
+        retries=0,
+    )
 
     @task(trigger_rule="all_done")
     def notify(result: dict):
@@ -81,7 +89,8 @@ def pipeline():
     result = ingest(target)
     zones = refresh_zones()
     ok >> result
-    [result, zones] >> dbt_run >> dbt_test >> publish_analytics >> notify(result)
+    [result, zones] >> dbt_run >> dbt_test >> publish_analytics
+    publish_analytics >> dbt_docs_generate >> notify(result)
 
 
 pipeline()
