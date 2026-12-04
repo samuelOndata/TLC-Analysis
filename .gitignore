@@ -72,7 +72,7 @@ standalone_admin_password.txt
 # ============================================================
 # pgAdmin / Superset / MinIO (runtime artifacts, exports)
 # ============================================================
-pgadmin-data/
+# pgadmin-data/
 superset_home/
 superset_config.py.bak
 *.sqlite

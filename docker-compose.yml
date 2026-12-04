@@ -71,8 +71,8 @@ x-superset-common: &superset-common
     SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?set SUPERSET_ADMIN_PASSWORD in .env}
     SUPERSET_LOAD_EXAMPLES: "false"
   volumes: &superset-volumes
-    - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
-    - ./superset/requirements-local.txt:/app/docker/requirements-local.txt:ro
+    - ./visualisation/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    - ./visualisation/superset/requirements-local.txt:/app/docker/requirements-local.txt:ro
     - superset_home:/app/superset_home
 
 services:
@@ -108,28 +108,28 @@ services:
       timeout: 5s
       retries: 10
 
-  pgadmin:
-    image: dpage/pgadmin4:latest
-    container_name: nt_pgadmin
-    environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
-      # Disable master password prompt on login (dev only)
-      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
-      # Avoid forced password reset on first login
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-    ports:
-      - "5050:80"
-    volumes:
-      - pgadmin_data:/var/lib/pgadmin
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:80/misc/ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+  # pgadmin:
+  #   image: dpage/pgadmin4:latest
+  #   container_name: nt_pgadmin
+  #   environment:
+  #     PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+  #     PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+  #     # Disable master password prompt on login (dev only)
+  #     PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+  #     # Avoid forced password reset on first login
+  #     PGADMIN_CONFIG_SERVER_MODE: "False"
+  #   ports:
+  #     - "5050:80"
+  #   volumes:
+  #     - pgadmin_data:/var/lib/pgadmin
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://localhost:80/misc/ping"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 5
   minio:
     image: minio/minio:latest
     container_name: nt_minio
@@ -345,5 +345,5 @@ services:
 volumes:
   pg_data:
   minio_data:
-  pgadmin_data:
+  # pgadmin_data:
   superset_home:
