@@ -1,0 +1,12 @@
+data/
+.env.*
+!.env.example
+tmp/
+temp/
+ollama_models/
+orchestration/airflow/logs/
+**/__pycache__/
+**/target/
+**/dbt_packages/
+.git/
+.env

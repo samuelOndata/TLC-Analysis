@@ -231,6 +231,66 @@ services:
     depends_on:
       superset-init:
         condition: service_completed_successfully
+
+  # API-only AI service. The model runs in host Ollama by default so Compose
+  # does not download or store another large model.
+  ai-app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    container_name: nt_ai_app
+    environment:
+      AI_DATABASE_HOST: postgres
+      AI_DATABASE_PORT: "5432"
+      AI_DATABASE_NAME: ${POSTGRES_DB}
+      AI_DATABASE_USER: ai_readonly
+      AI_DATABASE_PASSWORD: ${AI_PASSWORD:?set AI_PASSWORD in .env}
+      AI_STATEMENT_TIMEOUT_MS: ${AI_STATEMENT_TIMEOUT_MS:-8000}
+      AI_QUERY_ROW_LIMIT: ${AI_QUERY_ROW_LIMIT:-100}
+      AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-http://host.docker.internal:11434}
+      AI_MODEL: ${AI_MODEL:-qwen3:1.7b}
+      AI_LLM_TIMEOUT_SECONDS: ${AI_LLM_TIMEOUT_SECONDS:-60}
+      AI_METRIC_CATALOGUE_PATH: /app/metric_catalogue.yml
+      AI_SUPERSET_URL: http://superset:8088
+      AI_SUPERSET_PUBLIC_URL: ${AI_SUPERSET_PUBLIC_URL:-http://localhost:8088}
+      AI_SUPERSET_USERNAME: ${AI_SUPERSET_USERNAME:-}
+      AI_SUPERSET_PASSWORD: ${AI_SUPERSET_PASSWORD:-}
+      AI_SUPERSET_DATASET_ID: ${AI_SUPERSET_DATASET_ID:-1}
+    ports:
+      - "127.0.0.1:${AI_API_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ai-web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: nt_ai_web
+    environment:
+      AI_API_URL: http://ai-app:8000
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:${AI_WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      ai-app:
+        condition: service_healthy
   
   airflow-init:
     <<: *airflow-common
