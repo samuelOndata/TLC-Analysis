@@ -1,0 +1,44 @@
+name: nyc_taxi
+version: "1.0.0"
+config-version: 2
+profile: nyc_taxi
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+clean-targets: ["target", "dbt_packages"]
+
+# Governed thresholds: change them here, not inside SQL.
+vars:
+  max_duration_minutes: 360     # trips longer than 6 h are "unrealistic"
+  max_speed_mph: 80             # faster than this is "implausible"
+  amount_tolerance: 0.05        # allowed gap between total_amount and the sum of its parts
+  min_valid_rate: 0.80     # realistic floor for NYC TLC yellow taxi
+  # Leave null until an emissions factor with a documented source is selected.
+  emissions_kg_per_mile: null
+
+# Folder -> materialization -> Postgres schema
+models:
+  nyc_taxi:
+    staging:
+      +materialized: view
+      +schema: silver
+      +tags: ["staging"]
+    intermediate:
+      +materialized: table
+      +schema: silver
+      +tags: ["intermediate"]
+    marts:
+      +materialized: table
+      +schema: gold
+      +tags: ["marts"]
+    analytics:
+      +materialized: view
+      +schema: analytics
+      +tags: ["analytics"]
+
+seeds:
+  nyc_taxi:
+    +schema: silver

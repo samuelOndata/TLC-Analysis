@@ -1,0 +1,215 @@
+catalogue_version: 1
+status: >-
+  Superset-ready metric expressions over the certified dbt dataset. These
+  expressions still need to be configured as saved metrics in Superset; they are
+  not executable MetricFlow definitions.
+source_model: analytics.certified_trips
+currency: USD
+time_basis: >-
+  Use the TLC pickup and drop-off timestamps as stored. The current models do not
+  convert these timestamps to another timezone.
+
+quality_policy:
+  dataset_filter: >-
+    Do not set a dataset-wide is_valid_trip filter. Each business metric uses a
+    helper column that applies its eligibility rules; quality metrics need all
+    rows from approved months.
+  valid_trip_rate_override: >-
+    Sum metric_trips and divide by all rows in the selected approved period. The
+    denominator includes valid, suspect, and invalid trips.
+  missing_rate_code: >-
+    A missing source rate code or TLC code 99 maps to the Unknown member in Gold.
+    It does not by itself disqualify a trip from non-rate metrics.
+  rate_code_note: >-
+    Rate-specific analyses retain Unknown as a visible category and must not infer
+    a known rate for a missing or unknown code.
+
+dashboard_aggregates:
+  executive_pulse: analytics.agg_executive_pulse
+  demand_rhythm: analytics.agg_demand_rhythm
+  geography_route_opportunities: analytics.agg_geography_routes
+  fare_payment_customer_signals: analytics.agg_fare_payment_signals
+  service_efficiency_anomalies: analytics.agg_service_efficiency_anomalies
+  city_airport_strategy: analytics.agg_city_airport_strategy
+aggregate_usage:
+  - Select one period_grain in aggregates that provide both week and month rows.
+  - Compute ratios from additive numerator and denominator columns, not averages of row-level ratios.
+  - In agg_executive_pulse, monthly manifest controls repeat by period and borough; use MAX and never SUM.
+  - agg_service_efficiency_anomalies includes unapproved source months for diagnostics; do not present those rows as certified business results.
+  - estimated_emissions_kg remains NULL until emissions_kg_per_mile is set from a documented factor.
+
+semantic_dimensions:
+  source_month:
+    expression: "certified_trips.source_month"
+  pickup_date:
+    expression: "certified_trips.pickup_date"
+  pickup_week:
+    expression: "certified_trips.pickup_week"
+  pickup_month:
+    expression: "certified_trips.pickup_month"
+  pickup_day_of_week:
+    expression: "certified_trips.pickup_day_of_week"
+  pickup_is_weekend:
+    expression: "certified_trips.pickup_is_weekend"
+  pickup_hour:
+    expression: "certified_trips.pickup_hour"
+  pickup_service_period:
+    expression: "certified_trips.pickup_service_period"
+  pickup_borough:
+    expression: "certified_trips.pickup_borough"
+  pickup_zone:
+    expression: "certified_trips.pickup_zone"
+  pickup_is_airport:
+    expression: "certified_trips.pickup_is_airport"
+  dropoff_borough:
+    expression: "certified_trips.dropoff_borough"
+  dropoff_zone:
+    expression: "certified_trips.dropoff_zone"
+  dropoff_is_airport:
+    expression: "certified_trips.dropoff_is_airport"
+  payment_type:
+    expression: "certified_trips.payment_type"
+  rate_code:
+    expression: "certified_trips.rate_code"
+  vendor_id:
+    expression: "certified_trips.vendor_id"
+
+metrics:
+  - name: trips
+    label: Trips
+    owner: MetroMove Operations Analytics
+    description: Count of valid trip records.
+    expression: "SUM(metric_trips)"
+    filters: []
+    dimensions: [pickup_date, pickup_week, pickup_month, pickup_day_of_week, pickup_is_weekend, pickup_hour, pickup_service_period, pickup_borough, pickup_zone, dropoff_borough, dropoff_zone, payment_type, rate_code, vendor_id]
+    time_grains: [hour, day, week, month]
+    caveats:
+      - Trips with missing or unknown rate codes remain included when their other quality checks pass.
+
+  - name: total_revenue
+    label: Total Revenue (TLC reported)
+    owner: MetroMove Commercial Analytics
+    description: Sum of TLC-reported total_amount for valid trips; this is a source-reported measure.
+    expression: "SUM(metric_total_revenue)"
+    filters: []
+    dimensions: [pickup_date, pickup_week, pickup_month, pickup_is_weekend, pickup_borough, pickup_zone, dropoff_borough, payment_type, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - TLC defines total_amount as the amount charged to passengers and says it excludes cash tips.
+      - Do not add tolls_amount, congestion_surcharge, airport_fee, or cbd_congestion_fee to this metric; the Total Revenue measure uses total_amount as reported and does not independently reconstruct or augment it.
+      - Any toll or congestion charge included in Total Revenue is only what the provider reported in total_amount; diagnostics show component reconciliation differs by vendor and by rate-code completeness.
+      - Report the separate fee columns as separate measures and disclose provider/source-period limitations.
+
+  - name: average_fare
+    label: Average Fare
+    owner: MetroMove Commercial Analytics
+    description: Arithmetic mean of the recorded base fare for valid trips with a fare value.
+    expression: "AVG(metric_average_fare)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_is_weekend, pickup_borough, pickup_zone, payment_type, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - fare_amount is the meter time-and-distance fare, not the full reported amount charged.
+
+  - name: average_tip
+    label: Average Tip (card trips)
+    owner: MetroMove Commercial Analytics
+    description: Mean recorded tip amount for valid credit-card trips.
+    expression: "AVG(metric_average_tip)"
+    filters: []
+    dimensions: [pickup_date, pickup_hour, pickup_is_weekend, pickup_borough, pickup_zone, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - TLC records card tips automatically; cash tips are not included in tip_amount.
+
+  - name: tip_rate
+    label: Tip Rate (card trips)
+    owner: MetroMove Commercial Analytics
+    description: Weighted recorded tip share of base fare for valid credit-card trips.
+    expression: "SUM(metric_tip_rate_tip_amount) / NULLIF(SUM(metric_tip_rate_fare_amount), 0)"
+    filters: []
+    dimensions: [pickup_date, pickup_hour, pickup_is_weekend, pickup_borough, pickup_zone, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - This is a ratio of sums, not the average of trip-level tip percentages.
+      - It describes recorded card tips, not all tips paid.
+
+  - name: average_distance
+    label: Average Distance
+    owner: MetroMove Operations Analytics
+    description: Mean taximeter-reported distance for valid trips with positive recorded distance.
+    expression: "AVG(metric_average_distance)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_hour, pickup_is_weekend, pickup_borough, pickup_zone, dropoff_borough, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - Distance is reported by the taximeter and may contain source-data errors.
+
+  - name: average_duration
+    label: Average Duration
+    owner: MetroMove Operations Analytics
+    description: Mean elapsed trip duration in minutes for valid trips.
+    expression: "AVG(metric_average_duration)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_hour, pickup_is_weekend, pickup_borough, pickup_zone, dropoff_borough, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - Duration is derived from the recorded pickup and drop-off timestamps.
+
+  - name: revenue_per_mile
+    label: Revenue per Mile (TLC reported)
+    owner: MetroMove Commercial Analytics
+    description: Reported total amount divided by total valid trip miles, using only trips with positive distance and a reported total.
+    expression: "SUM(metric_revenue_per_mile_amount) / NULLIF(SUM(metric_revenue_per_mile_distance), 0)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_is_weekend, pickup_borough, pickup_zone, dropoff_borough, rate_code, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - Uses the Total Revenue (TLC reported) definition; do not add separate fee columns.
+
+  - name: trips_per_active_hour
+    label: Trips per Active Pickup Hour
+    owner: MetroMove Operations Analytics
+    description: Valid trips divided by distinct pickup date-hour periods containing at least one valid trip in the selected slice.
+    expression: "SUM(metric_active_hour_trip)::numeric / NULLIF(COUNT(DISTINCT CASE WHEN metric_active_hour_trip = 1 THEN pickup_hour_start END), 0)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_day_of_week, pickup_is_weekend, pickup_borough, pickup_zone, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - The denominator is active pickup hours, not all clock hours in the period.
+
+  - name: airport_trips
+    label: Airport Trips
+    owner: MetroMove City and Airport Strategy
+    description: Count valid trips with an airport pickup or airport drop-off, counting each trip once.
+    expression: "SUM(metric_airport_trip)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_hour, pickup_day_of_week, pickup_is_weekend, pickup_service_period, pickup_is_airport, dropoff_is_airport, pickup_borough, pickup_zone, dropoff_borough, dropoff_zone, payment_type, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - Airport status comes from the taxi-zone lookup and the project's airport-zone rule.
+
+  - name: congestion_fee_revenue
+    label: Reported Congestion Fee Revenue
+    owner: MetroMove Commercial Analytics
+    description: Sum of the separately reported NYS congestion surcharge and CBD congestion fee for valid trips.
+    expression: "SUM(metric_congestion_fee_revenue)"
+    filters: []
+    dimensions: [pickup_date, pickup_month, pickup_hour, pickup_borough, pickup_zone, dropoff_borough, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - airport_fee is not a congestion fee and is excluded.
+      - This is a sum of separately reported fee fields; do not add it to Total Revenue without a validated vendor-specific inclusion rule.
+      - cbd_congestion_fee is only available from 2025 onward; missing older values are not treated as zero coverage for trend interpretation.
+
+  - name: valid_trip_rate
+    label: Valid-Trip Rate
+    owner: MetroMove Data Quality
+    description: Share of all fact records in the selected period whose quality_status is valid.
+    expression: "SUM(metric_trips)::numeric / NULLIF(COUNT(*), 0)"
+    filters: []
+    dimensions: [source_month, pickup_date, pickup_month, pickup_borough, vendor_id]
+    time_grains: [day, week, month]
+    caveats:
+      - The denominator includes valid, suspect, and invalid records; do not apply the default valid-trip filter.
+      - Missing or TLC-99 rate codes do not alone make a trip non-valid under the project policy.

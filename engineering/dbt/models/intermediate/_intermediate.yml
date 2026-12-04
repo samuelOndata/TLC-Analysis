@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: int_trips_validated
+    description: >
+      Silver trip table. One row per Bronze row (nothing deleted), with a duplicate marker,
+      one boolean flag per data-quality rule, and quality_status (valid / suspect / invalid).
+      Policy: retain-and-flag, so Bronze and Silver reconcile exactly and invalid rows stay
+      visible for Dashboard 5; approved metrics exclude anything not 'valid'.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "not (is_duplicate and quality_status = 'valid')"
+    columns:
+      - name: trip_key
+        description: "Surrogate key = hash(dup_key, dup_rank). Unique even for duplicates."
+        data_tests: [unique, not_null]
+      - name: bronze_row_id
+        description: "Lineage key to bronze.yellow_trips.technical_row_id."
+        data_tests: [unique, not_null]
+      - name: duration_min
+        description: "Trip duration in minutes (dropoff - pickup)."
+      - name: speed_mph
+        description: "Average speed in mph; NULL when dropoff <= pickup."
+      - name: flag_missing_rate_code
+        description: "True when the source ratecodeid is SQL NULL. This affects rate classification but does not by itself make the trip suspect."
+      - name: flag_unknown_rate
+        description: "True when rate_code_id is missing or equals TLC's 99 unknown code. The trip remains eligible for non-rate metrics if its other checks pass."
+      - name: flag_unsupported_rate_code
+        description: "True for non-null rate codes outside 1-6 and 99; these remain suspect."
+      - name: quality_status
+        description: >
+          invalid = duplicate, null timestamp/zone, pickup>=dropoff, negative amount, or pickup outside source month.
+          suspect = zero distance, duration or speed above threshold, unknown payment, or unsupported rate code.
+          A missing rate code or TLC code 99 is flagged separately and does not alone change trip status.
+          valid = no status-changing condition above applies.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["valid", "suspect", "invalid"]

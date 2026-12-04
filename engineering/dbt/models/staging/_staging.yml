@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: stg_yellow_trips
+    description: >
+      Typed and renamed view over bronze.yellow_trips. One row per Bronze row (no filtering).
+      Columns missing in older source files (airport_fee, cbd_congestion_fee) are NULL.
+    columns:
+      - name: bronze_row_id
+        description: "Bronze technical row id (lineage key back to the raw record)."
+        tests: [unique, not_null]
+      - name: batch_id
+        description: "Ingestion batch id (see bronze.ingestion_manifest)."
+        tests: [not_null]
+      - name: source_month
+        description: "Source file month, 'YYYY-MM'."
+        tests: [not_null]
+      - name: pickup_ts
+        description: "Pickup timestamp (taxi meter local time)."
+      - name: dropoff_ts
+        description: "Drop-off timestamp."
+      - name: total_amount
+        description: "Total charged to passenger as reported by TLC (excludes cash tips)."
+
+  - name: stg_taxi_zones
+    description: "Taxi zone lookup with an airport flag (zones 1, 132, 138) and normalised placeholders."
+    columns:
+      - name: zone_id
+        tests: [unique, not_null]
+      - name: borough
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Bronx', 'Brooklyn', 'EWR', 'Manhattan', 'Queens', 'Staten Island', 'Unknown']

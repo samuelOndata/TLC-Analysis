@@ -1,0 +1,126 @@
+version: 2
+
+models:
+  - name: dim_zone
+    description: "Taxi zones (id, borough, name, service zone, airport flag)."
+    columns:
+      - name: zone_id
+        data_tests: [unique, not_null]
+
+  - name: dim_pickup_zone
+    description: "Role-playing dimension: pickup side of dim_zone."
+    columns:
+      - name: pickup_zone_id
+        data_tests: [unique, not_null]
+
+  - name: dim_dropoff_zone
+    description: "Role-playing dimension: drop-off side of dim_zone."
+    columns:
+      - name: dropoff_zone_id
+        data_tests: [unique, not_null]
+
+  - name: dim_payment_type
+    description: "TLC payment type codes (seed)."
+    columns:
+      - name: payment_type_id
+        data_tests: [unique, not_null]
+      - name: payment_type_name
+        data_tests: [not_null]
+
+  - name: dim_rate_code
+    description: "TLC rate codes (seed)."
+    columns:
+      - name: rate_code_id
+        data_tests: [unique, not_null]
+      - name: rate_code_name
+        data_tests: [not_null]
+
+  - name: dim_date
+    description: "Calendar dimension, one row per day."
+    columns:
+      - name: date_key
+        description: "YYYYMMDD integer."
+        data_tests: [unique, not_null]
+      - name: is_weekend
+        data_tests: [not_null]
+
+  - name: dim_time
+    description: "Time-of-day dimension, one row per minute (HHMM key) with service period."
+    columns:
+      - name: time_key
+        data_tests: [unique, not_null]
+      - name: service_period
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Morning peak', 'Evening peak', 'Late night', 'Off-peak']
+
+  - name: fct_trip
+    description: >
+      Fact table, grain = one completed taxi trip. Carries lineage (bronze_row_id, batch_id,
+      source_file) and quality_status. Approved metrics filter on is_valid_trip.
+    columns:
+      - name: trip_key
+        description: "Surrogate key (see int_trips_validated)."
+        data_tests: [unique, not_null]
+      - name: bronze_row_id
+        description: "Lineage to bronze.yellow_trips.technical_row_id."
+        data_tests: [unique, not_null]
+      - name: batch_id
+        description: "Ingestion batch (bronze.ingestion_manifest.batch_id)."
+        data_tests: [not_null]
+      - name: pickup_date_key
+        description: "FK to dim_date. Tested on non-invalid rows (invalid rows may have null/out-of-range dates)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+              config:
+                where: "quality_status <> 'invalid'"
+      - name: pickup_time_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_time')
+                field: time_key
+              config:
+                where: "quality_status <> 'invalid'"
+      - name: pickup_zone_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_pickup_zone')
+                field: pickup_zone_id
+      - name: dropoff_zone_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_dropoff_zone')
+                field: dropoff_zone_id
+      - name: payment_type_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payment_type')
+                field: payment_type_id
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6]
+                quote: false
+      - name: rate_code_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_rate_code')
+                field: rate_code_id
+      - name: quality_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['valid', 'suspect', 'invalid']

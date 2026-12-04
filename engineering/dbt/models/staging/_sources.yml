@@ -1,0 +1,34 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: "Immutable, source-aligned tables loaded by the ingestion package (loader role)."
+    schema: bronze
+    tables:
+      - name: yellow_trips
+        description: >
+          One row per TLC yellow-taxi trip record, exactly as published (column names lower-cased),
+          plus ingestion metadata. Created and evolved (ALTER TABLE) by ingestion/bronze.py.
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: {count: 45, period: day}
+          error_after: {count: 75, period: day}
+        columns:
+          - name: technical_row_id
+            description: "Technical UUID assigned at load time. Unique per Bronze row."
+            tests: [unique, not_null]
+          - name: batch_id
+            description: "Ingestion batch; joins to bronze.ingestion_manifest."
+            tests: [not_null]
+          - name: source_month
+            description: "Month of the source file, text 'YYYY-MM'."
+            tests: [not_null]
+
+      - name: taxi_zone_lookup
+        description: "TLC taxi zone lookup (265 zones), loaded once by the reference-data DAG."
+        columns:
+          - name: location_id
+            tests: [unique, not_null]
+
+      - name: ingestion_manifest
+        description: "One row per (month, checksum): status, row counts, schema hash, errors."

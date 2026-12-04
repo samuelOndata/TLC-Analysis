@@ -1,0 +1,90 @@
+version: 2
+
+models:
+  - name: dq_monthly_summary
+    description: >-
+      Quality dashboard source. Includes approved and unapproved months, with
+      manifest reconciliation, quality counts, approval status, and reason.
+    columns:
+      - name: source_month
+        description: Source file month in YYYY-MM format.
+      - name: rows_match
+        description: True only when a loaded manifest count and fact count both exist and match.
+      - name: valid_trip_rate
+        description: Valid fact rows divided by all fact rows in the source month.
+      - name: approved_for_decisions
+        description: >-
+          True only for a non-empty fact month whose row count reconciles to the
+          loaded manifest and whose valid-trip rate meets min_valid_rate.
+      - name: approval_reason
+        description: Explains why the month is unapproved, or reports approved.
+
+  - name: certified_trips
+    description: >-
+      Materialized Superset dataset at one row per trip for approved source months.
+      It retains all quality statuses for the valid-trip-rate denominator. Metric
+      helper columns encode the catalogue filters; do not add a dataset-wide
+      is_valid_trip filter.
+    columns:
+      - name: trip_key
+        description: Gold trip key and row-grain identifier.
+      - name: source_month
+        description: Source file month; only approved months are published here.
+      - name: quality_status
+        description: Valid, suspect, or invalid status retained for quality reporting.
+      - name: metric_trips
+        description: 1 for valid trips and 0 otherwise; sum for the Trips metric.
+      - name: metric_total_revenue
+        description: TLC total amount for valid trips with a reported total.
+      - name: metric_average_fare
+        description: Base fare for valid trips with a reported fare; average this column.
+      - name: metric_average_tip
+        description: Recorded tip for valid credit-card trips; average this column.
+      - name: metric_tip_rate_tip_amount
+        description: Card tip numerator for the weighted Tip Rate metric.
+      - name: metric_tip_rate_fare_amount
+        description: Base-fare denominator for the weighted Tip Rate metric.
+      - name: metric_average_distance
+        description: Positive distance for valid trips; average this column.
+      - name: metric_average_duration
+        description: Positive duration for valid trips; average this column.
+      - name: metric_revenue_per_mile_amount
+        description: TLC total amount numerator for Revenue per Mile.
+      - name: metric_revenue_per_mile_distance
+        description: Positive distance denominator for Revenue per Mile.
+      - name: metric_active_hour_trip
+        description: 1 for valid trips with pickup timestamps, else 0.
+      - name: metric_airport_trip
+        description: 1 for a valid trip with an airport pickup or drop-off, else 0.
+      - name: metric_congestion_fee_revenue
+        description: Separately reported congestion fee components for valid trips.
+
+  - name: agg_executive_pulse
+    description: >-
+      Executive dashboard aggregate at source month, week/month period, and pickup
+      borough. Monthly reconciliation and ingestion controls repeat across period
+      and borough rows; use MAX for those controls and never sum them.
+  - name: agg_demand_rhythm
+    description: >-
+      Demand dashboard aggregate at pickup date, hour, pickup borough, weekend
+      status, and airport-trip segment. Holiday comparisons require a separate
+      public-holiday calendar.
+  - name: agg_geography_routes
+    description: >-
+      Geography dashboard aggregate at source month, week/month period, and
+      pickup/drop-off zone route. Ratios should use additive numerator and denominator.
+  - name: agg_fare_payment_signals
+    description: >-
+      Fare and payment aggregate at month, hour, pickup borough, payment/rate,
+      weekend, fare band, and distance band. Bands are project analysis buckets.
+  - name: agg_service_efficiency_anomalies
+    description: >-
+      Quality dashboard aggregate across all source months, including unapproved
+      months, at monthly route/vendor/payment/rate/hour grain.
+  - name: agg_city_airport_strategy
+    description: >-
+      City and airport strategy aggregate at pickup date/month/hour and zone-route
+      grain. Estimated emissions are NULL until a documented factor is configured.
+    columns:
+      - name: estimated_emissions_kg
+        description: Distance-based estimate; NULL until a documented emissions factor is configured.
