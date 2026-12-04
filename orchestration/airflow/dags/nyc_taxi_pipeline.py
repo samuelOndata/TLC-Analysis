@@ -6,10 +6,12 @@ import requests
 from airflow.decorators import dag, task
 from airflow.exceptions import AirflowException
 from airflow.operators.bash import BashOperator
+from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import get_current_context
 from airflow.utils.types import DagRunType
 from ingestion import config
 from ingestion.pipeline import ingest_month
+from ingestion.pipeline_policy import dbt_refresh_task_id
 from ingestion.reference import ingest_zone_lookup
 from common.callbacks import on_failure
 
@@ -20,6 +22,7 @@ from common.callbacks import on_failure
     start_date=pendulum.datetime(2024, 10, 1, tz="UTC"),
     catchup=False,
     max_active_runs=1,
+    max_active_tasks=1,
     params={"year": None, "month": None},   # manual re-run override
     default_args={
         "retries": 3,
@@ -76,6 +79,15 @@ def pipeline():
     def refresh_zones() -> dict:
         return ingest_zone_lookup()
 
+    @task.branch
+    def route_dbt(month_result: dict, zone_result: dict) -> str:
+        next_task = dbt_refresh_task_id(month_result, zone_result)
+        if next_task == "dbt_not_needed":
+            print("Monthly file and zone lookup are unchanged; skipping dbt refresh.")
+        else:
+            print("Monthly file or zone lookup changed; running dbt refresh and quality gate.")
+        return next_task
+
     dbt_run = BashOperator(
         task_id="dbt_run_month",
         bash_command=("cd /opt/airflow/dbt && dbt deps && dbt seed && "
@@ -103,21 +115,29 @@ def pipeline():
         retries=0,
     )
 
+    dbt_not_needed = EmptyOperator(task_id="dbt_not_needed")
+
     @task(trigger_rule="all_done", retries=0)
-    def notify(result: dict | None):
-        if result is None:
-            print("Pipeline produced no ingestion result; inspect upstream task failures.")
-            raise AirflowException("No ingestion result was produced by the pipeline.")
-        print(f"Pipeline finished: status={result['status']} "
-              f"rows={result.get('row_count')} drift={result.get('drift_detected')}")
+    def notify(result: dict | None, zone_result: dict | None):
+        if result is None or zone_result is None:
+            print("Pipeline produced no complete ingestion result; inspect upstream task failures.")
+            raise AirflowException("No complete ingestion result was produced by the pipeline.")
+        dbt_task = dbt_refresh_task_id(result, zone_result)
+        dbt_status = "skipped (inputs unchanged)" if dbt_task == "dbt_not_needed" else "refresh required"
+        print(
+            f"Pipeline inputs: month={result['status']} rows={result.get('row_count')} "
+            f"drift={result.get('drift_detected')}; zones={zone_result['status']}; dbt={dbt_status}"
+        )
 
     target = resolve_target()
     ok = check_source(target)
     result = ingest(target)
     zones = refresh_zones()
     ok >> result
-    [result, zones] >> dbt_run >> dbt_test >> publish_analytics
-    publish_analytics >> dbt_docs_generate >> notify(result)
+    dbt_route = route_dbt(result, zones)
+    dbt_route >> [dbt_run, dbt_not_needed]
+    dbt_run >> dbt_test >> publish_analytics >> dbt_docs_generate
+    [dbt_docs_generate, dbt_not_needed] >> notify(result, zones)
 
 
 pipeline()
